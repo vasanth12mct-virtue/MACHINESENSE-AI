@@ -1,0 +1,2 @@
+Machine_ID,Latest_Timestamp,Latest_Prediction,Health_Status,Severity,Latest_Anomaly_Score,Threshold,Health_Message
+MACHINE_001,2026-12-13T09:20:24.028000+00:00,0,NO_ANOMALY_DETECTED,NONE,0.0017155455726538538,0.00827460957473724,No anomaly detected in the latest prediction for MACHINE_001. Continue routine monitoring.
