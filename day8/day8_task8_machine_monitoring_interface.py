@@ -13,18 +13,12 @@ import streamlit as st
 
 BASE_DIR = Path(__file__).resolve().parent
 
-PREDICTION_FILE = BASE_DIR / "live_prediction_history.csv"
-ALERT_FILE = BASE_DIR / "alert_reports" / "alert_history.csv"
+PREDICTION_FILE = BASE_DIR / "multimachine_cloud_predictions.csv"
+ALERT_FILE = BASE_DIR / "multimachine_cloud_alerts.csv"
 
-NOTIFICATION_FILE = (
-    BASE_DIR / "notification_reports"
-    / "machine_health_notifications.csv"
-)
+NOTIFICATION_FILE = BASE_DIR / "multimachine_cloud_notifications.csv"
 
-HEALTH_FILE = (
-    BASE_DIR / "notification_reports"
-    / "machine_health_status.csv"
-)
+HEALTH_FILE = BASE_DIR / "multimachine_cloud_health_status.csv"
 
 
 # ============================================================
@@ -51,6 +45,11 @@ st.subheader(
 st.caption(
     "Sensor Monitoring | Frozen ML Predictions | "
     "Alert History | Machine Health Notifications"
+)
+
+st.info(
+    "Dataset includes original stored records and additional simulated "
+    "multi-machine test readings. These are not live factory sensor feeds."
 )
 
 st.divider()
@@ -265,15 +264,20 @@ if not machines:
     st.stop()
 
 
-selected_machine = st.sidebar.selectbox(
-    "Select Machine",
-    machines
+selected_machines = st.sidebar.multiselect(
+    "Select Machines",
+    options=machines,
+    default=machines
 )
+
+if not selected_machines:
+    st.warning("Select at least one machine to view monitoring data.")
+    st.stop()
 
 
 if st.sidebar.button(
     "Refresh Data Now",
-    use_container_width=True
+    width="stretch"
 ):
 
     st.cache_data.clear()
@@ -297,34 +301,26 @@ st.sidebar.info(
 # ============================================================
 
 machine_data = predictions[
-    predictions["Machine_ID"] == selected_machine
+    predictions["Machine_ID"].isin(selected_machines)
 ].copy()
-
 
 if machine_data.empty:
-
-    st.warning(
-        "No readings available for this machine."
-    )
-
+    st.warning("No readings available for the selected machines.")
     st.stop()
 
-
+machine_data = machine_data.sort_values("Timestamp")
 latest = machine_data.iloc[-1]
 
-
 machine_alerts = alerts[
-    alerts["Machine_ID"] == selected_machine
+    alerts["Machine_ID"].isin(selected_machines)
 ].copy()
-
 
 machine_notifications = notifications[
-    notifications["Machine_ID"] == selected_machine
+    notifications["Machine_ID"].isin(selected_machines)
 ].copy()
 
-
 machine_health = health[
-    health["Machine_ID"] == selected_machine
+    health["Machine_ID"].isin(selected_machines)
 ].copy()
 
 
@@ -387,51 +383,25 @@ st.header(
 
 if not machine_health.empty:
 
-    status = machine_health.iloc[-1]
+    health_display = machine_health.copy()
 
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Machine",
-        selected_machine
+    health_display["Latest_Timestamp"] = pd.to_datetime(
+        health_display["Latest_Timestamp"],
+        format="ISO8601",
+        errors="coerce",
+        utc=True
     )
 
-    col2.metric(
-        "Health Status",
-        str(status["Health_Status"])
-    )
-
-    col3.metric(
-        "Severity",
-        str(status["Severity"])
-    )
-
-
-    score = pd.to_numeric(
-        pd.Series(
-            [status["Latest_Anomaly_Score"]]
+    st.dataframe(
+        health_display.sort_values(
+            "Latest_Timestamp",
+            ascending=False
         ),
-        errors="coerce"
-    ).iloc[0]
-
-
-    if pd.notna(score):
-
-        st.write(
-            f"**Latest anomaly score:** {score:.6f}"
-        )
-
-
-    st.info(
-        str(status["Health_Message"])
+        width="stretch"
     )
-
 
 else:
-
-    st.warning(
-        "No health status record is available."
-    )
+    st.warning("No health status records are available for the selected machines.")
 
 
 # ============================================================
@@ -474,33 +444,25 @@ sensor_values = [
 ]
 
 
-sensor_columns = st.columns(5)
+latest_per_machine = (
+    machine_data.sort_values("Timestamp")
+    .groupby("Machine_ID", as_index=False)
+    .tail(1)
+    .sort_values("Machine_ID")
+)
 
+latest_sensor_display = latest_per_machine[
+    ["Machine_ID", "Timestamp"]
+    + [column for _, column, _ in sensor_values]
+].copy()
 
-for container, (label, column, unit) in zip(
-    sensor_columns,
-    sensor_values
-):
-
-    value = latest[column]
-
-    if pd.notna(value):
-
-        container.metric(
-            label,
-            f"{value:.2f} {unit}"
-        )
-
-    else:
-
-        container.metric(
-            label,
-            "N/A"
-        )
-
+st.dataframe(
+    latest_sensor_display,
+    width="stretch"
+)
 
 st.caption(
-    f"Latest reading timestamp: {latest['Timestamp']}"
+    f"Latest selected reading timestamp: {latest['Timestamp']}"
 )
 
 
@@ -566,7 +528,8 @@ for column, title, unit in sensor_charts:
         valid_chart_data,
         x="Timestamp",
         y=column,
-        title=f"{title} Trend",
+        color="Machine_ID",
+        title=f"{title} Trend by Machine",
         labels={
             column: unit,
             "Timestamp": "Timestamp"
@@ -587,7 +550,7 @@ for column, title, unit in sensor_charts:
 
     st.plotly_chart(
         fig,
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -616,7 +579,8 @@ if not score_data.empty:
         score_data,
         x="Timestamp",
         y="Anomaly_Score",
-        title="Anomaly Score vs Model Threshold",
+        color="Machine_ID",
+        title="Anomaly Score vs Model Threshold by Machine",
         labels={
             "Anomaly_Score": "Anomaly Score",
             "Timestamp": "Timestamp"
@@ -637,7 +601,7 @@ if not score_data.empty:
 
     st.plotly_chart(
         fig,
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -710,7 +674,7 @@ if not machine_alerts.empty:
             "Timestamp",
             ascending=False
         ).head(20),
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -752,7 +716,7 @@ if not machine_notifications.empty:
 
     st.plotly_chart(
         fig,
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -771,7 +735,7 @@ if not machine_notifications.empty:
             "Timestamp",
             ascending=False
         ).head(20),
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -808,7 +772,7 @@ st.dataframe(
         "Timestamp",
         ascending=False
     )[display_columns].head(30),
-    use_container_width=True
+    width="stretch"
 )
 
 
